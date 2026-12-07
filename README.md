@@ -1,77 +1,71 @@
 # agent-memory
 
-[![CI](https://github.com/jordnlvr/agent-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/jordnlvr/agent-memory/actions/workflows/ci.yml)
-[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
-![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)
-
-Coding agents forget architectural decisions between sessions, present stale preferences as current, and debug the same failures again. `agent-memory` keeps decisions, their original evidence, and verified fixes searchable from the next session.
-
-One local SQLite database holds the facts, FTS5 index, vectors, lessons, and entity graph. The default engine runs offline with zero runtime dependencies, zero Docker, and zero vector database servers.
-
-## Quickstart
-
-Install from a checkout. You'll need Python 3.11 or later with SQLite FTS5 support.
-
-```sh
-pip install -e .
-```
-
-### CLI
-
-```sh
-agent-memory --db memory.sqlite3 init
-agent-memory --db memory.sqlite3 fact --subject api --attribute database --value SQLite --quote "Use SQLite for the API database." --source ADR-001
-agent-memory --db memory.sqlite3 lesson --project example --category sqlite --symptom "Reports blocked API writes" --root-cause "The database used rollback journaling during long reads" --fix "Enabled WAL and verified writes during a report"
-agent-memory --db memory.sqlite3 link --source worker --relation calls --target api
-agent-memory --db memory.sqlite3 recall "SQLite writes during reports"
-agent-memory --db memory.sqlite3 dossier api
-agent-memory --db memory.sqlite3 path worker api
-```
-
-Add the global `--json` flag before a subcommand for machine-readable output, for example `agent-memory --db memory.sqlite3 --json recall "SQLite"`.
-
-### Python
+A single-file Python memory engine for coding agents — SQLite, FTS5 BM25, local semantic vectors, quote-backed facts, engineering lessons, and a lightweight entity graph with **zero external dependencies**.
 
 ```python
 from agent_memory import MemoryStore
 
-with MemoryStore("memory.sqlite3") as memory:
-    memory.upsert_fact(
-        subject="api",
+with MemoryStore("project.db") as mem:
+    # Facts require an evidence quote — no ungrounded hallucinations.
+    mem.upsert_fact(
+        subject="payments-api",
         attribute="database",
-        value="SQLite",
-        quote="Use SQLite for the API database.",
-        source="ADR-001",
+        value="PostgreSQL 17",
+        quote="Decided to standardize on PostgreSQL 17 for ACID billing writes.",
+        source="ADR-014",
     )
-    for hit in memory.recall("API database"):
-        print(hit.kind, hit.summary, hit.quote)
+
+    # Record verified root causes so agents stop re-debugging the same bug.
+    mem.record_lesson(
+        project="payments-api",
+        category="sqlite",
+        symptom="Background exports locked checkout writes",
+        root_cause="Rollback journal mode blocked concurrent readers/writers",
+        fix="Enabled WAL mode and verified concurrent writes under load",
+    )
+
+    # Hybrid retrieval (FTS5 BM25 + local trigram vectors fused with RRF).
+    for hit in mem.recall("checkout write lock"):
+        print(f"{hit.score:.4f} [{hit.kind}] {hit.summary}\n  > {hit.quote}")
 ```
 
-Pass `embed_fn` to plug in a custom embedding function. It takes a string and returns a fixed-length list of floats. Use the same function for indexing and querying a database.
+---
 
-```python
-def embed_text(text: str) -> list[float]:
-    # A small demo embedding keyed to storage terms.
-    text = text.casefold()
-    return [1.0, float("sqlite" in text), float("postgres" in text)]
+### Why SQLite + Provenance instead of another vector DB
 
+Most agent memory prototypes dump chat summaries into a vector store with no provenance. Two weeks later, the agent cites a hallucinated preference or repeats a bug fix you already solved — and you have no idea where the memory came from.
 
-with MemoryStore("custom.sqlite3", embed_fn=embed_text) as memory:
-    print(memory.recall("SQLite"))
+`agent-memory` keeps everything in one portable `.db` file (Python 3.11+ standard library only — no Docker, no Qdrant, no API keys required):
+
+- **Evidence quotes enforced by default:** `upsert_fact()` raises `ValueError` on an empty quote unless `require_quote=False` is passed explicitly.
+- **Superseding history, never silent overwrites:** Updating `(subject, attribute)` links the old row via `superseded_by` so `recall()` returns current truth while `dossier(subject)` preserves full audit history.
+- **Hybrid Reciprocal Rank Fusion (RRF):** Combines SQLite FTS5 BM25 lexical matches with cosine similarity over deterministic `blake2b` word + character-trigram vectors (handling typos like `postgrs` offline). Pass any `embed_fn: Callable[[str], list[float]]` to plug in Ollama, OpenAI, or local sentence-transformers.
+- **Separate lessons ledger & BFS graph:** Keeps debugging lessons distinct from user facts, and connects entities with directed edges (`add_edge`, `find_path`).
+
+---
+
+### Install & CLI
+
+```sh
+pip install -e .
+
+agent-memory --db memory.db init
+agent-memory --db memory.db fact --subject api --attribute auth --value OIDC --quote "Use OIDC without static secrets."
+agent-memory --db memory.db link --source worker --relation calls --target api
+agent-memory --db memory.db recall "static secrets"
+agent-memory --db memory.db dossier api
+agent-memory --db memory.db path worker api
+agent-memory --db memory.db --json stats
 ```
 
-## Architecture
+For coding-agent integration, see [`skills/agent-memory/SKILL.md`](./skills/agent-memory/SKILL.md).
 
-- **Quote-backed facts.** Fact writes require a non-empty evidence quote by default. Recall and dossiers surface that evidence alongside the stored decision.
-- **Non-destructive superseding.** Changing a value for the same subject and attribute marks the previous fact superseded. Recall excludes superseded facts by default, while the dossier keeps their history.
-- **Hybrid retrieval.** Reciprocal Rank Fusion (RRF) combines FTS5 BM25 rank with cosine-similarity rank from local, hashed word and character-trigram vectors.
-- **Engineering lessons.** A separate searchable ledger keeps the symptom, root cause, fix, and verification status together.
-- **Entity graph.** Directional relations connect components and other entities. Breadth-first search finds the shortest path within the configured depth.
-- **Drop-in Agent Skill.** Copy the `agent-memory` skill directory into your agent's skill directory. It tells the agent when to recall, record decisions and fixes, and link entities. [Agent Skill](skills/agent-memory/SKILL.md)
-
-## Tests
+### Tests
 
 ```sh
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+---
+
+[![CI](https://github.com/jordnlvr/agent-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/jordnlvr/agent-memory/actions/workflows/ci.yml) · MIT License · Python 3.11+ · Stdlib only
