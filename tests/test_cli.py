@@ -97,9 +97,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(hits[0]["metadata"]["superseded_by"], 2)
 
         for command, args, expected in (
-            ("recall", ["birch"], "[fact#2]"),
-            ("dossier", ["atlas"], "# atlas (1 active facts)"),
-            ("stats", [], "facts=1 lessons=0 edges=0"),
+            ("recall", ["birch"], "**FACT #2"),
+            ("dossier", ["atlas"], "## Active Facts"),
+            ("stats", [], "Active facts: 1"),
         ):
             with self.subTest(command=command):
                 code, output, error = self.run_main("--db", str(self.db), command, *args)
