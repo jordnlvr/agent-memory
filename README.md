@@ -47,7 +47,7 @@ Most agent memory prototypes dump chat summaries into a vector store with no pro
 ### Install & CLI
 
 ```sh
-pip install -e .
+pip install jordnlvr-agent-memory
 
 agent-memory --db memory.db init
 agent-memory --db memory.db fact --subject api --attribute auth --value OIDC --quote "Use OIDC without static secrets."

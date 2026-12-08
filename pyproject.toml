@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agent-memory"
+name = "jordnlvr-agent-memory"
 version = "0.1.0"
 description = "Local-first hybrid memory engine for AI coding agents — SQLite + FTS5 + local semantic vectors + quote-backed fact provenance, engineering lessons ledger, and entity graph with zero external dependencies."
 readme = "README.md"
